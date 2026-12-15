@@ -19,17 +19,72 @@ const LS='romeapp.';
 function save(c){try{localStorage.setItem(LS+c,JSON.stringify(c==='trip'?trip:S[c]))}catch(e){note('אין מקום לשמירה במכשיר')}}
 function load(){for(const c of COLS){try{S[c]=JSON.parse(localStorage.getItem(LS+c)||'[]')}catch(e){S[c]=[]}}try{trip={...trip,...JSON.parse(localStorage.getItem(LS+'trip')||'{}')}}catch(e){}}
 const byId=(c,id)=>S[c].find(x=>x.id===id);
-function add(c,data){const id=uid();S[c].push({id,createdAt:Date.now(),...data});save(c);refresh();return id}
-function upd(c,id,patch){const x=byId(c,id);if(x)Object.assign(x,patch);save(c);refresh()}
-function del(c,id){S[c]=S[c].filter(x=>x.id!==id);save(c);refresh()}
-function saveTrip(p){trip={...trip,...p};save('trip');refresh()}
+const clean=o=>JSON.parse(JSON.stringify(o,(k,v)=>k==='_t'?undefined:v));
+function add(c,data){const id=uid();const rec={id,createdAt:Date.now(),...data};S[c].push(rec);if(cloud)cPut(c,rec);else save(c);refresh();return id}
+function upd(c,id,patch){const x=byId(c,id);if(x)Object.assign(x,patch);if(cloud){if(x)cPut(c,x)}else save(c);refresh()}
+function del(c,id){S[c]=S[c].filter(x=>x.id!==id);if(cloud)cDel(c,id);else save(c);refresh()}
+function saveTrip(p){trip={...trip,...p};if(cloud)cSet('meta','trip',trip);else save('trip');refresh()}
+
+/* ---------- cloud (Firebase): users/{uid}/... ---------- */
+let cloud=null;const FB='https://www.gstatic.com/firebasejs/10.14.1/';
+let F={};
+const cErr=e=>{console.error(e);note('השמירה בענן נכשלה: '+(e&&e.code||''))};
+function cRef(c,id){return F.doc(cloud.db,'users',cloud.uid,c,id)}
+function cPut(c,rec){return F.setDoc(cRef(c,rec.id),clean(rec)).catch(cErr)}
+function cSet(c,id,data){return F.setDoc(cRef(c,id),clean(data),{merge:true}).catch(cErr)}
+function cDel(c,id){const f=c==='files'&&byIdAny(id);const p=[F.deleteDoc(cRef(c,id))];if(c==='files'){for(let i=0;i<(f&&f.n||0);i++)p.push(F.deleteDoc(cRef('chunks',id+'_'+i)))}return Promise.all(p).catch(cErr)}
+let lastFiles=[];const byIdAny=id=>lastFiles.find(x=>x.id===id);
+async function cloudBoot(){const cfg=window.FIREBASE_CONFIG;if(!cfg||!cfg.apiKey)return false;
+  try{const[app,auth,fs]=await Promise.all(['firebase-app.js','firebase-auth.js','firebase-firestore.js'].map(m=>import(FB+m)));
+    F={...auth,...fs};const fa=app.initializeApp(cfg);const au=auth.getAuth(fa);
+    let db;try{db=fs.initializeFirestore(fa,{localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})})}catch(e){db=fs.getFirestore(fa)}
+    if(window.FIREBASE_EMULATOR){auth.connectAuthEmulator(au,'http://127.0.0.1:9099');fs.connectFirestoreEmulator(db,'127.0.0.1',8080)}
+    F.auth=au;F.db=db;
+    auth.onAuthStateChanged(au,u=>{if(u)onLogin(u);else{stopCloud();loginCard()}});return true}
+  catch(e){console.error(e);note('לא הצלחתי להתחבר ל-Firebase, עובדת מהמכשיר');return false}}
+let unsubs=[];
+function stopCloud(){for(const u of unsubs)u();unsubs=[];cloud=null}
+function onLogin(u){stopCloud();cloud={uid:u.uid,email:u.email,db:F.db};$('login').hidden=true;
+  for(const c of COLS)unsubs.push(F.onSnapshot(F.collection(F.db,'users',u.uid,c),s=>{S[c]=s.docs.map(d=>({id:d.id,...d.data()}));if(c==='files')lastFiles=S.files.slice();refresh();if(c==='places'&&map&&!fitAll.done){fitAll.done=1;fitAll()}},e=>{console.error(e);note('אין הרשאה לקרוא את הנתונים. בדקי את חוקי האבטחה ב-Firebase.')}));
+  unsubs.push(F.onSnapshot(cRef('meta','trip'),s=>{if(s.exists())trip={...trip,...s.data()};refresh()},()=>{}));
+  unsubs.push(F.onSnapshot(cRef('meta','settings'),s=>{const k=s.exists()&&s.data().gkey;if(k&&k!==getKey()){try{localStorage.setItem(KEY,k)}catch(e){}if(!G)loadGoogle()}},()=>{}));
+  migrate()}
+function loginCard(err){const c=$('login');c.hidden=false;
+  c.innerHTML=`<div class="in"><h2>כניסה לטיול לרומא</h2><p class="sub">המידע שמור בענן ונגיש רק לך.</p>
+  <form id="lf"><label class="f" for="l_mail">מייל</label><input class="inp" id="l_mail" type="email" dir="ltr" autocomplete="username" required>
+  <label class="f" for="l_pass">סיסמה</label><input class="inp" id="l_pass" type="password" dir="ltr" autocomplete="current-password" required>
+  <p class="msg bad" id="lerr">${esc(err||'')}</p><div class="acts"><button class="btn pri" type="submit" style="flex:1">כניסה</button><button class="btn" type="button" data-a="forgot">שכחתי סיסמה</button></div></form></div>`;
+  $('lf').onsubmit=async e=>{e.preventDefault();$('lerr').textContent='';try{await F.signInWithEmailAndPassword(F.auth,$('l_mail').value.trim(),$('l_pass').value)}catch(er){$('lerr').textContent=/invalid|wrong|not-found|credential/.test(er.code||'')?'המייל או הסיסמה לא נכונים.':/too-many/.test(er.code||'')?'יותר מדי ניסיונות. נסי שוב בעוד כמה דקות.':/network/.test(er.code||'')?'אין חיבור לאינטרנט.':'הכניסה נכשלה ('+(er.code||'')+')'}}}
+async function forgot(){const m=$('l_mail').value.trim();if(!m){$('lerr').textContent='כתבי קודם את המייל.';return}try{await F.sendPasswordResetEmail(F.auth,m);$('lerr').innerHTML='<span class="okc">נשלח מייל לאיפוס הסיסמה.</span>'}catch(e){$('lerr').textContent='לא הצלחתי לשלוח מייל איפוס.'}}
+/* move what was saved on this device into the cloud, once */
+async function migrate(){const flag=LS+'migrated';try{if(localStorage.getItem(flag)===cloud.uid)return}catch(e){}
+  const loc={};let any=0;for(const c of COLS){try{loc[c]=JSON.parse(localStorage.getItem(LS+c)||'[]')}catch(e){loc[c]=[]}any+=loc[c].length}
+  if(!any){try{localStorage.setItem(flag,cloud.uid)}catch(e){}return}
+  let remote=0;try{for(const c of COLS)remote+=(await F.getDocsFromServer(F.collection(F.db,'users',cloud.uid,c))).size}catch(e){return}
+  if(remote)return;
+  note('מעבירה לענן את מה שנשמר בטלפון…');
+  try{let lt={};try{lt=JSON.parse(localStorage.getItem(LS+'trip')||'{}')}catch(e){}if(lt.start||lt.end||lt.budget)await cSet('meta','trip',{...trip,...lt});
+    for(const c of['places','bookings','expenses'])for(const x of loc[c])await cPut(c,x);
+    for(const f of loc.files){const b=await blobGet(f.id).catch(()=>null);if(b)await putFileCloud(f,b)}
+    localStorage.setItem(flag,cloud.uid);note('הכל עבר לענן')}catch(e){cErr(e)}}
+const CH=700000;
+const toB64=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=()=>rej(r.error);r.readAsDataURL(blob)});
+async function putFileCloud(rec,blob,prog){const b=await toB64(blob);const n=Math.max(1,Math.ceil(b.length/CH));
+  for(let i=0;i<n;i++){await F.setDoc(cRef('chunks',rec.id+'_'+i),{f:rec.id,i,d:b.slice(i*CH,(i+1)*CH)});prog&&prog(i+1,n)}
+  await F.setDoc(cRef('files',rec.id),clean({...rec,n,size:blob.size,type:blob.type||rec.type}))}
+async function getFileCloud(f){if(!cloud||!f.n)return null;let b='';for(let i=0;i<f.n;i++){const s=await F.getDoc(cRef('chunks',f.id+'_'+i));if(!s.exists())return null;b+=s.data().d}
+  const bin=atob(b),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);const blob=new Blob([u],{type:f.type||''});await blobPut(f.id,blob).catch(()=>{});return blob}
+async function shrink(file){if(!/^image\/(jpeg|png|webp|heic|heif)/.test(file.type)||file.size<1.2e6)return file;
+  try{const bm=await createImageBitmap(file);const sc=Math.min(1,2200/Math.max(bm.width,bm.height));const cv=document.createElement('canvas');cv.width=Math.round(bm.width*sc);cv.height=Math.round(bm.height*sc);cv.getContext('2d').drawImage(bm,0,0,cv.width,cv.height);
+    const out=await new Promise(r=>cv.toBlob(r,'image/jpeg',.85));return out&&out.size<file.size?new File([out],file.name.replace(/\.\w+$/,'')+'.jpg',{type:'image/jpeg'}):file}catch(e){return file}}
 let idb=null;
 function db(){return idb||(idb=new Promise((res,rej)=>{const r=indexedDB.open('romeapp',1);r.onupgradeneeded=()=>r.result.createObjectStore('blobs');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
 async function blobPut(id,blob){const d=await db();return new Promise((res,rej)=>{const t=d.transaction('blobs','readwrite');t.objectStore('blobs').put(blob,id);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
 async function blobGet(id){const d=await db();return new Promise((res,rej)=>{const r=d.transaction('blobs').objectStore('blobs').get(id);r.onsuccess=()=>res(r.result||null);r.onerror=()=>rej(r.error)})}
 async function blobDel(id){const d=await db();return new Promise(res=>{const t=d.transaction('blobs','readwrite');t.objectStore('blobs').delete(id);t.oncomplete=res;t.onerror=res})}
 const urls={};
-async function fileUrl(f){if(urls[f.id])return urls[f.id];const b=await blobGet(f.id);if(!b)return'';return urls[f.id]=URL.createObjectURL(b)}
+async function getBlob(f){return (await blobGet(f.id).catch(()=>null))||await getFileCloud(f).catch(()=>null)}
+async function fileUrl(f){if(!f)return'';if(urls[f.id])return urls[f.id];const b=await getBlob(f);if(!b)return'';return urls[f.id]=URL.createObjectURL(b)}
 function note(t){const n=$('note');n.textContent=t;n.hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>n.hidden=true,3500)}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 
@@ -78,7 +133,7 @@ function keyCard(err){const c=$('keycard');c.hidden=false;
   <li>להדביק את המפתח כאן:</li></ol>
   <input class="inp" id="kin" dir="ltr" placeholder="AIza…" value="${esc(getKey())}">
   <div class="acts"><button class="btn pri" data-a="savekey">חיבור</button><button class="btn" data-a="nokey">בינתיים בלי מפה</button></div>
-  <p class="sub" style="margin-top:12px">המפתח נשמר רק בדפדפן הזה ולא עולה ל-GitHub.</p></div>`}
+  <p class="sub" style="margin-top:12px">המפתח נשמר בחשבון שלך ולא עולה ל-GitHub.</p></div>`}
 window.gm_authFailure=()=>{G=null;keyCard('גוגל דחתה את המפתח. בדקי שהוא הועתק נכון, ששני ה-API מופעלים, ושהכתובת של האתר מורשית בהגבלות של המפתח.')};
 function loadGoogle(){const k=getKey();if(!k){keyCard();return}
   if(window.google&&window.google.maps){initMap();return}
@@ -95,7 +150,7 @@ async function initMap(){G=google.maps;$('keycard').hidden=true;
     const onPick=async p=>{if(!p)return;try{await p.fetchFields({fields:GF});showGoogle(p)}catch(e){note('לא הצלחתי לקבל את פרטי המקום')}};
     ac.addEventListener('gmp-select',e=>onPick(e.placePrediction&&e.placePrediction.toPlace()));
     ac.addEventListener('gmp-placeselect',e=>onPick(e.place))}catch(e){}
-  drawMarkers();if(S.places.length)fitAll()}
+  drawMarkers();drawMe();if(S.places.length)fitAll()}
 const GF=['id','displayName','formattedAddress','location','googleMapsURI','rating','userRatingCount','types'];
 async function openGooglePlace(id){try{const p=new PlaceCls({id});await p.fetchFields({fields:GF});showGoogle(p)}catch(e){note('לא הצלחתי לקבל את פרטי המקום')}}
 const guessType=t=>(t||[]).some(x=>/restaurant|cafe|bar|bakery|food|meal|ice_cream|pizza|coffee/.test(x))?'food':(t||[]).some(x=>/lodging|hotel/.test(x))?'stay':'sight';
@@ -121,6 +176,24 @@ function fitAll(){if(!map)return;const pts=S.places.filter(p=>isFinite(p.lat));i
 function focus(p){if(!map||!isFinite(p.lat))return;map.panTo({lat:p.lat,lng:p.lng});if(map.getZoom()<16)map.setZoom(16)}
 $('seg').onclick=e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.f;for(const x of $('seg').children)x.setAttribute('aria-pressed',x===b);drawMarkers()};
 
+/* ---------- live location ---------- */
+let me=null,meMk=null,meCirc=null,watchId=null,centerNext=false;
+function startLoc(center){if(!navigator.geolocation){note('המכשיר לא נותן מיקום');return}centerNext=center;
+  if(watchId!=null){if(center&&me)focus(me);return}
+  if(center)note('מחפשת את המיקום שלך…');
+  watchId=navigator.geolocation.watchPosition(p=>{me={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy};drawMe();
+      if(centerNext&&map){centerNext=false;map.panTo(me);map.setZoom(Math.max(map.getZoom(),17))}upDist()},
+    e=>{if(e.code===1){note('אין הרשאה למיקום. אפשר לאשר אותה בהגדרות של הדפדפן או הטלפון.');navigator.geolocation.clearWatch(watchId);watchId=null}else if(centerNext)note('לא הצלחתי למצוא את המיקום. נסי שוב בשטח פתוח.')},
+    {enableHighAccuracy:true,maximumAge:5000,timeout:30000})}
+function drawMe(){$('locbtn').classList.toggle('on',!!me);if(!map||!me)return;
+  if(!meMk){const d=document.createElement('div');d.className='me';meMk=new G.marker.AdvancedMarkerElement({map,position:me,content:d,title:'המיקום שלי',zIndex:999});
+    meCirc=new G.Circle({map,center:me,radius:me.acc,strokeOpacity:0,fillColor:'#1a73e8',fillOpacity:.12,clickable:false})}
+  else{meMk.position=me;meCirc.setCenter(me);meCirc.setRadius(Math.min(me.acc,300))}}
+function distM(a,b){const R=6371e3,r=Math.PI/180,dl=(b.lat-a.lat)*r,dg=(b.lng-a.lng)*r;const x=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function distTxt(p){if(!me||!isFinite(p.lat))return'';const m=distM(me,p);if(m>50e3)return'';const walk=Math.max(1,Math.round(m*1.3/80));
+  return(m<1000?`${Math.max(10,Math.round(m/10)*10)} מ׳`:`${(m/1000).toFixed(1)} ק״מ`)+(m<6000?` · כ-${walk} דק׳ הליכה`:'')}
+function upDist(){for(const el of document.querySelectorAll('[data-dist]')){const p=byId('places',el.dataset.dist);if(p)el.textContent=distTxt(p)}}
+
 /* ---------- sheet ---------- */
 const sheet=$('sheet'),scrim=$('scrim');
 function open(html){sheet.innerHTML='<div class="grab"></div>'+html;sheet.hidden=false;scrim.hidden=false;sheet.scrollTop=0}
@@ -128,26 +201,30 @@ function close(){sheet.hidden=true;scrim.hidden=true;sheet.oninput=null}
 scrim.onclick=close;
 const head=t=>`<div class="sh"><h2>${esc(t)}</h2><button class="x" data-a="close" aria-label="סגירה">✕</button></div>`;
 const gUrl=p=>p.gid?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name)}&query_place_id=${encodeURIComponent(p.gid)}`:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([p.name,p.address,'Roma'].filter(Boolean).join(' '));
+const navUrl=p=>`https://www.google.com/maps/dir/?api=1&travelmode=walking${me?`&origin=${me.lat},${me.lng}`:''}&destination=${encodeURIComponent(p.gid||!isFinite(p.lat)?p.name+(p.address?', '+p.address:''):p.lat+','+p.lng)}${p.gid?'&destination_place_id='+encodeURIComponent(p.gid):''}`;
 const gmapsQ=q=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);
 
 /* ---------- places ---------- */
 function showPlace(id,confirmDel){const p=byId('places',id);if(!p)return;
   open(head(p.name)+`<p class="sub">${esc(PT[p.type]?.[0]||'')}${p.address?' · '+esc(p.address):''}${p.rating?` · <span class="rating">★ ${esc(p.rating)}</span>`:''}${p.approx?' · <span class="bad">מיקום משוער</span>':''}</p>
+  <p class="dist" data-dist="${esc(p.id)}">${esc(distTxt(p))}</p>
   <label class="vis"><input type="checkbox" id="pvis" ${p.visited?'checked':''}> ${p.type==='food'?'אכלתי שם':p.type==='stay'?'ישנתי שם':'ביקרתי'}</label>
   <dl style="margin:0">${p.tip?`<div class="fact"><dt>${p.type==='food'?'מה לאכול':'טיפ'}</dt><dd>${esc(p.tip)}</dd></div>`:''}${p.notes?`<div class="fact"><dt>הערות</dt><dd>${esc(p.notes)}</dd></div>`:''}</dl>
-  <div class="acts"><a class="btn dark" href="${esc(gUrl(p))}" target="_blank" rel="noopener">פתיחה בגוגל מפות</a><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.name)}${p.gid?'&destination_place_id='+encodeURIComponent(p.gid):''}&travelmode=walking" target="_blank" rel="noopener">ניווט ברגל</a><button class="btn" data-a="editplace" data-id="${esc(p.id)}">עריכה</button>
+  <div class="acts"><a class="btn dark" href="${esc(gUrl(p))}" target="_blank" rel="noopener">פתיחה בגוגל מפות</a><a class="btn pri" href="${esc(navUrl(p))}" target="_blank" rel="noopener">ניווט ברגל</a><button class="btn" data-a="editplace" data-id="${esc(p.id)}">עריכה</button>
   ${confirmDel?`<button class="btn pri" data-a="delplaceok" data-id="${esc(p.id)}">כן, למחוק</button><button class="btn" data-a="showplace" data-id="${esc(p.id)}">ביטול</button>`:`<button class="btn warn" data-a="delplace" data-id="${esc(p.id)}">מחיקה</button>`}</div>
   <p class="sub" style="margin-top:12px">כדי שהמקום יופיע גם ברשימות של גוגל מפות: "פתיחה בגוגל מפות" ואז "שמירה".</p>`);
   $('pvis').onchange=e=>upd('places',id,{visited:e.target.checked})}
-let routeSel=null;
+let routeSel=null,nearSort=false;
 function showList(){const v=S.places.filter(p=>filter==='all'||p.type===filter);const r=!!routeSel;
-  open(head(r?'מסלול בגוגל מפות':'המקומות שלי')+(r?`<p class="sub">סמני מקומות לפי סדר ההליכה. עד 10 מקומות.</p>`:`<input class="inp" id="q" placeholder="חיפוש" style="margin-top:10px">`)+
+  if(nearSort&&me&&!r){const a=v.filter(p=>isFinite(p.lat)).sort((x,y)=>distM(me,x)-distM(me,y));
+    open(head('הכי קרוב אליי')+`<div class="chips" style="margin-top:10px"><button data-a="nearoff" aria-pressed="false">לפי סוג</button><button aria-pressed="true">לפי קרבה</button></div><div id="lst">${a.map(p=>`<button class="item" data-a="goplace" data-id="${esc(p.id)}"><span class="dot" style="background:${(PT[p.type]||PT.sight)[1]}"></span><div>${p.visited?'<s>':''}${esc(p.name)}${p.visited?'</s>':''}<small data-dist="${esc(p.id)}">${esc(distTxt(p))}</small></div></button>`).join('')||'<p class="sub">עוד אין מקומות.</p>'}</div>`);return}
+  open(head(r?'מסלול בגוגל מפות':'המקומות שלי')+(r?`<p class="sub">סמני מקומות לפי סדר ההליכה. עד 10 מקומות.</p>`:`<input class="inp" id="q" placeholder="חיפוש" style="margin-top:10px">${me?`<div class="chips"><button aria-pressed="true">לפי סוג</button><button data-a="nearon" aria-pressed="false">לפי קרבה</button></div>`:''}`)+
   `<div id="lst">${Object.keys(PT).map(t=>{const a=v.filter(p=>p.type===t);return a.length?`<h2 class="sec">${PT[t][0]}<small>${a.filter(p=>p.visited).length} מתוך ${a.length}</small></h2>`+a.map(p=>`<button class="item" data-a="${r?'rtoggle':'goplace'}" data-id="${esc(p.id)}" data-q="${esc((p.name+' '+(p.tip||'')+' '+(p.address||'')).toLowerCase())}">${r?`<b style="width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:14px;${routeSel.includes(p.id)?'background:var(--terra);color:#fff':'border:2px solid var(--line)'}">${routeSel.includes(p.id)?routeSel.indexOf(p.id)+1:''}</b>`:`<span class="dot" style="background:${PT[t][1]}"></span>`}<div>${p.visited?'<s>':''}${esc(p.name)}${p.visited?'</s>':''}<small>${esc(p.tip||p.address||'')}</small></div></button>`).join(''):''}).join('')||'<p class="sub">עוד אין מקומות. חפשי בשורת החיפוש או לחצי על +.</p>'}</div>
   <div class="acts">${r?`<button class="btn pri" data-a="rgo" ${routeSel.length<1?'disabled':''}>פתיחת המסלול (${routeSel.length})</button><button class="btn" data-a="rcancel">ביטול</button>`:`<button class="btn dark" data-a="rstart">מסלול בגוגל מפות</button>`}</div>`);
   const q=$('q');if(q)q.oninput=e=>{const s=e.target.value.trim().toLowerCase();for(const el of $('lst').querySelectorAll('.item'))el.hidden=!!s&&!el.dataset.q.includes(s)}}
 function openRoute(){const ps=routeSel.map(id=>byId('places',id)).filter(Boolean);if(!ps.length)return;
   const nm=p=>p.name+(p.address?', '+p.address:', Roma');const dest=ps[ps.length-1],mid=ps.slice(0,-1);
-  let u=`https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${encodeURIComponent(nm(dest))}`+(dest.gid?`&destination_place_id=${encodeURIComponent(dest.gid)}`:'');
+  let u=`https://www.google.com/maps/dir/?api=1&travelmode=walking${me?`&origin=${me.lat},${me.lng}`:''}&destination=${encodeURIComponent(nm(dest))}`+(dest.gid?`&destination_place_id=${encodeURIComponent(dest.gid)}`:'');
   if(mid.length){u+=`&waypoints=${encodeURIComponent(mid.map(nm).join('|'))}`;if(mid.every(p=>p.gid))u+=`&waypoint_place_ids=${encodeURIComponent(mid.map(p=>p.gid).join('|'))}`}
   window.open(u,'_blank','noopener')}
 let draft=null;
@@ -206,7 +283,7 @@ function parseIcs(txt){const lines=txt.replace(/\r?\n[ \t]/g,'').split(/\r?\n/);
     const fl=/flight|טיסה|✈|→/i.test(t);const st=/hotel|check.?in|מלון/i.test(t);
     return{type:fl?'flight':st?'stay':'other',title:t,date:dstr(e.s.d),time:e.s.timed?tm(e.s.d):'',endDate:e.e?dstr(e.e.d):'',endTime:e.e&&e.e.timed?tm(e.e.d):'',where:e.where||'',code:((e.notes||'').match(/(?:order|booking|confirmation|PNR|הזמנה)[^\w]*([A-Z0-9]{5,})/i)||[])[1]||'',amount:'',currency:'EUR',notes:e.notes||''}})}
 async function importIcs(txt,file){const ev=parseIcs(txt);if(!ev.length){note('לא מצאתי אירועים בקובץ');return}
-  let fid='';if(file){fid=uid();try{await blobPut(fid,file);S.files.push({id:fid,name:file.name,type:file.type||'text/calendar',size:file.size,cat:ev[0].type==='flight'?'flight':'other',bookingId:'',createdAt:Date.now()});save('files')}catch(e){fid=''}}
+  let fid='';if(file){fid=uid();try{await blobPut(fid,file);const rec={id:fid,name:file.name,type:file.type||'text/calendar',size:file.size,cat:ev[0].type==='flight'?'flight':'other',bookingId:'',createdAt:Date.now()};if(cloud)await putFileCloud(rec,file);else{S.files.push(rec);save('files')}}catch(e){fid=''}}
   let first='';for(const b of ev){const id=add('bookings',b);if(!first)first=id}
   if(fid&&first)upd('files',fid,{bookingId:first});
   note(`נוספו ${ev.length} הזמנות. כדאי לבדוק את השעות ואת השמות.`)}
@@ -240,7 +317,7 @@ function showBkForm(id){const b=id?{...byId('bookings',id)}:{type:'flight',title
   $('bf').onsubmit=e=>{e.preventDefault();const data={type,title:$('b_title').value.trim(),date:$('b_date').value,time:$('b_time').value,endDate:$('b_end').value,endTime:$('b_etime').value,where:$('b_where').value.trim(),code:$('b_code').value.trim(),amount:$('b_amt').value,currency:cur,notes:$('b_notes').value.trim()};
     if(!data.title||!data.date)return;const want=[...sheet.querySelectorAll('.bfile')].filter(x=>x.checked).map(x=>x.value);const toExp=$('b_exp')?.checked;
     let bid=id;if(id)upd('bookings',id,data);else bid=add('bookings',data);
-    for(const f of S.files){const on=want.includes(f.id);if(on&&f.bookingId!==bid)f.bookingId=bid;else if(!on&&f.bookingId===bid)f.bookingId=''}save('files');
+    for(const f of S.files){const on=want.includes(f.id);if(on&&f.bookingId!==bid)upd('files',f.id,{bookingId:bid});else if(!on&&f.bookingId===bid)upd('files',f.id,{bookingId:''})}
     if(toExp&&+data.amount>0)add('expenses',{title:data.title,amount:+data.amount,currency:cur,cat:{flight:'flight',stay:'stay',food:'food',tour:'sights',train:'transport'}[type]||'other',date:data.date,note:'מתוך הזמנה'});
     showBk(bid)}}
 
@@ -249,7 +326,7 @@ let fcat='all';
 const isImg=f=>/^image\//.test(f.type||'');
 async function openFile(id){const f=byId('files',id);if(!f)return;const u=await fileUrl(f);if(!u){note('הקובץ לא נמצא במכשיר הזה');return}
   if(isImg(f)){open(head(f.name)+`<img class="prev" src="${esc(u)}" alt="${esc(f.name)}" style="max-height:75vh">`);return}
-  const w=window.open(u,'_blank');if(!w)download(f.name,await blobGet(f.id))}
+  const w=window.open(u,'_blank');if(!w)download(f.name,await getBlob(f))}
 function renderFiles(){const list=S.files.filter(f=>fcat==='all'||f.cat===fcat).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   const cnt=k=>S.files.filter(f=>f.cat===k).length;
   $('fil').innerHTML=`<label class="drop" id="drop"><b>העלאת קבצים</b><span>כרטיסי טיסה, אישורי מלון, כרטיסי כניסה, ביטוח, צילום דרכון. תמונות ו-PDF. נשמרים במכשיר ועובדים גם בלי אינטרנט.</span><input type="file" id="fup" multiple accept="image/*,application/pdf,.ics" hidden></label>
@@ -259,10 +336,15 @@ function renderFiles(){const list=S.files.filter(f=>fcat==='all'||f.cat===fcat).
   $('fup').onchange=e=>upload([...e.target.files]);
   const d=$('drop');d.ondragover=e=>{e.preventDefault();d.classList.add('on')};d.ondragleave=()=>d.classList.remove('on');d.ondrop=e=>{e.preventDefault();d.classList.remove('on');upload([...e.dataTransfer.files])};
   $('fcats').onclick=e=>{const b=e.target.closest('button');if(!b)return;fcat=b.dataset.k;renderFiles()}}
-async function upload(files){let n=0;for(const f of files){const id=uid();
-    try{await blobPut(id,f);const g=/טיס|flight|boarding|\.ics$/i.test(f.name)?'flight':/hotel|מלון|booking|airbnb/i.test(f.name)?'stay':/ticket|כרטיס|colosse|vatican/i.test(f.name)?'tickets':/insur|ביטוח/i.test(f.name)?'insurance':/passport|דרכון/i.test(f.name)?'id':'other';
-      S.files.push({id,name:f.name||'קובץ',type:f.type,size:f.size,cat:g,bookingId:'',createdAt:Date.now()});n++}catch(e){note('השמירה נכשלה: אין מספיק מקום במכשיר?')}}
-  save('files');refresh();if(n)note(`נשמרו ${n} קבצים. לחצי על קובץ כדי לצרף אותו להזמנה.`)}
+async function upload(files){let n=0;
+  for(let k=0;k<files.length;k++){let f=files[k];const id=uid();
+    if(f.size>20e6){note(`${f.name}: הקובץ גדול מ-20MB`);continue}
+    try{if(cloud)f=await shrink(f);await blobPut(id,f);const g=/טיס|flight|boarding|\.ics$/i.test(f.name)?'flight':/hotel|מלון|booking|airbnb/i.test(f.name)?'stay':/ticket|כרטיס|colosse|vatican/i.test(f.name)?'tickets':/insur|ביטוח/i.test(f.name)?'insurance':/passport|דרכון/i.test(f.name)?'id':'other';
+      const rec={id,name:f.name||'קובץ',type:f.type,size:f.size,cat:g,bookingId:'',createdAt:Date.now()};
+      if(cloud){note(`מעלה ${k+1} מתוך ${files.length}…`);await putFileCloud(rec,f,(i,t)=>t>1&&note(`מעלה ${k+1} מתוך ${files.length} (${Math.round(i/t*100)}%)`))}
+      else{S.files.push(rec);save('files')}n++}
+    catch(e){console.error(e);note(cloud?'ההעלאה נכשלה. בדקי את החיבור ונסי שוב.':'השמירה נכשלה: אין מספיק מקום במכשיר?')}}
+  refresh();if(n)note(`נשמרו ${n} קבצים. לחצי על קובץ כדי לצרף אותו להזמנה.`)}
 function showFile(id,confirmDel){const f=byId('files',id);if(!f)return;
   open(head(f.name)+`${isImg(f)?`<img class="prev" id="fprev" alt="${esc(f.name)}">`:''}
   <div class="acts"><button class="btn dark" data-a="openfile" data-id="${esc(id)}">פתיחת הקובץ</button>${/calendar|\.ics$/i.test(f.type+' '+f.name)?`<button class="btn" data-a="fics" data-id="${esc(id)}">יצירת הזמנות מהקובץ</button>`:''}</div>
@@ -314,19 +396,21 @@ function showSettings(){open(head('הגדרות')+`<form id="sf"><div class="row
   <label class="f" for="s_rate">שער האירו בשקלים</label><input class="inp" id="s_rate" type="number" min="0" step="0.01" value="${esc(trip.rate)}">
   <div class="acts"><button class="btn pri" type="submit">שמירה</button></div></form>
   <h2 class="sec">גוגל מפות</h2><p class="sub" style="margin:0">${G?'מחובר.':'לא מחובר.'}</p><div class="acts"><button class="btn" data-a="changekey">${getKey()?'החלפת מפתח':'חיבור לגוגל מפות'}</button></div>
-  <h2 class="sec">גיבוי</h2><p class="sub" style="margin:0">הנתונים והקבצים נשמרים רק במכשיר הזה. כדאי לשמור גיבוי, ובעזרתו להעביר הכל לטלפון אחר.</p>
+  ${cloud?`<h2 class="sec">חשבון</h2><p class="sub" style="margin:0">מחוברת בתור <b dir="ltr">${esc(cloud.email||'')}</b>. כל מה שבאפליקציה נשמר בענן ומסתנכרן בין המכשירים.</p><div class="acts"><button class="btn" data-a="logout">יציאה מהחשבון</button></div>`:''}
+  <h2 class="sec">גיבוי</h2><p class="sub" style="margin:0">${cloud?'לא חובה: הכל כבר שמור בענן. אפשר לשמור עותק לקובץ, או לטעון גיבוי ישן.':'הנתונים והקבצים נשמרים רק במכשיר הזה. כדאי לשמור גיבוי, ובעזרתו להעביר הכל לטלפון אחר.'}</p>
   <div class="acts"><button class="btn dark" data-a="export">שמירת גיבוי</button><label class="btn" style="cursor:pointer">טעינת גיבוי<input type="file" id="impin" accept=".json,application/json" hidden></label></div><div id="impmsg"></div>`);
   $('sf').onsubmit=e=>{e.preventDefault();saveTrip({start:$('s_start').value,end:$('s_end').value,budget:+$('s_bud').value||0,rate:+$('s_rate').value||3.9});close()};
   $('impin').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const n=await importBackup(JSON.parse(await f.text()));$('impmsg').innerHTML=`<p class="msg okc">נטענו ${n} פריטים.</p>`}catch(err){$('impmsg').innerHTML='<p class="msg bad">הקובץ לא נראה כמו גיבוי של האפליקציה.</p>'}}}
 const b64=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(blob)});
-async function exportBackup(){const files=[];for(const f of S.files){const b=await blobGet(f.id).catch(()=>null);files.push({...f,data:b?await b64(b):''})}
+async function exportBackup(){const files=[];for(const f of S.files){const b=await getBlob(f);files.push({...f,data:b?await b64(b):''})}
   const out={app:'rome-trip',v:1,trip,places:S.places,bookings:S.bookings,expenses:S.expenses,files};
   download(`rome-backup-${todayStr()}.json`,new Blob([JSON.stringify(out)],{type:'application/json'}))}
 async function importBackup(d){if(!d||d.app!=='rome-trip')throw new Error('bad');let n=0;
-  if(d.trip)trip={...trip,...d.trip};
-  for(const c of['places','bookings','expenses']){for(const x of d[c]||[]){if(!x||!x.id)continue;const i=S[c].findIndex(y=>y.id===x.id);if(i>=0)S[c][i]=x;else S[c].push(x);n++}}
-  for(const f of d.files||[]){if(!f||!f.id)continue;const{data,...rec}=f;if(data){const blob=await (await fetch(data)).blob();await blobPut(f.id,blob)}const i=S.files.findIndex(y=>y.id===f.id);if(i>=0)S.files[i]=rec;else S.files.push(rec);n++}
-  for(const c of[...COLS,'trip'])save(c);refresh();if(map)fitAll();return n}
+  if(d.trip){trip={...trip,...d.trip};if(cloud)await cSet('meta','trip',trip)}
+  for(const c of['places','bookings','expenses']){for(const x of d[c]||[]){if(!x||!x.id)continue;const i=S[c].findIndex(y=>y.id===x.id);if(i>=0)S[c][i]=x;else S[c].push(x);if(cloud)await cPut(c,x);n++}}
+  for(const f of d.files||[]){if(!f||!f.id)continue;const{data,...rec}=f;let blob=null;if(data){blob=await (await fetch(data)).blob();await blobPut(f.id,blob)}
+    if(cloud){if(blob)await putFileCloud(rec,blob)}else{const i=S.files.findIndex(y=>y.id===f.id);if(i>=0)S.files[i]=rec;else S.files.push(rec)}n++}
+  if(!cloud)for(const c of[...COLS,'trip'])save(c);refresh();if(map)fitAll();return n}
 
 /* ---------- clicks ---------- */
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
@@ -334,19 +418,21 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
    goplace:()=>{const p=byId('places',id);showPlace(id);focus(p)},pick:startPick,pickok:()=>endPick(true),pickcancel:()=>endPick(false),
    gadd:()=>{if(!gRes)return;const nid=add('places',{...gRes,type:b.dataset.k,tip:'',notes:'',visited:false});showPlace(nid)},
    rstart:()=>{routeSel=[];showList()},rcancel:()=>{routeSel=null;showList()},rtoggle:()=>{const i=routeSel.indexOf(id);if(i>=0)routeSel.splice(i,1);else if(routeSel.length<10)routeSel.push(id);showList()},rgo:openRoute,
-   addbk:()=>showBkForm(),showbk:()=>showBk(id),editbk:()=>showBkForm(id),delbk:()=>showBk(id,true),delbkok:()=>{for(const f of S.files)if(f.bookingId===id)f.bookingId='';save('files');del('bookings',id);close()},
+   addbk:()=>showBkForm(),showbk:()=>showBk(id),editbk:()=>showBkForm(id),delbk:()=>showBk(id,true),delbkok:()=>{for(const f of S.files)if(f.bookingId===id)upd('files',f.id,{bookingId:''});del('bookings',id);close()},
    ics:()=>{const x=byId('bookings',id);if(x)download((x.title||'booking').replace(/[^\w֐-׿ -]/g,'')+'.ics',new Blob([icsFor(x)],{type:'text/calendar'}))},
-   openfile:()=>openFile(id),showfile:()=>showFile(id),delfile:()=>showFile(id,true),delfileok:async()=>{await blobDel(id);if(urls[id]){URL.revokeObjectURL(urls[id]);delete urls[id]}del('files',id);close()},
-   fics:async()=>{const bl=await blobGet(id);if(bl){await importIcs(await bl.text());close();go('reminders')}},
+   openfile:()=>openFile(id),showfile:()=>showFile(id),delfile:()=>showFile(id,true),delfileok:async()=>{lastFiles=S.files.slice();await blobDel(id);if(urls[id]){URL.revokeObjectURL(urls[id]);delete urls[id]}del('files',id);close()},
+   fics:async()=>{const bl=await getBlob(byId('files',id));if(bl){await importIcs(await bl.text());close();go('reminders')}},
    showexp:()=>showExp(id),delexp:()=>showExp(id,true),delexpok:()=>{del('expenses',id);close()},
-   savekey:()=>{const k=$('kin').value.trim();if(!k)return;try{localStorage.setItem(KEY,k)}catch(e){}if(window.google&&window.google.maps)location.reload();else loadGoogle()},
-   nokey:()=>{$('keycard').hidden=true;showList()},changekey:()=>{close();go('map');keyCard()},export:exportBackup};
+   savekey:()=>{const k=$('kin').value.trim();if(!k)return;try{localStorage.setItem(KEY,k)}catch(e){}if(cloud)cSet('meta','settings',{gkey:k});if(window.google&&window.google.maps)location.reload();else loadGoogle()},
+   nokey:()=>{$('keycard').hidden=true;showList()},changekey:()=>{close();go('map');keyCard()},export:exportBackup,nearon:()=>{nearSort=true;showList()},nearoff:()=>{nearSort=false;showList()},forgot,logout:()=>{close();F.signOut(F.auth)},locate:()=>{if(me&&map){focus(me);map.setZoom(Math.max(map.getZoom(),17))}else startLoc(true)}};
   act[a]?.()});
 
 function refresh(){header();drawMarkers();if(tab==='reminders')renderRem();else if(tab==='files')renderFiles();else if(tab==='expenses'){const f=document.activeElement;if(f&&$('exp').contains(f)&&f.matches('input'))return;renderExp()}}
 setInterval(()=>{header();if(tab==='reminders'&&sheet.hidden)renderRem()},60000);
 
 /* ---------- boot ---------- */
-load();route();loadGoogle();
+if(!(window.FIREBASE_CONFIG&&window.FIREBASE_CONFIG.apiKey))load();route();
+cloudBoot().then(on=>{if(!on&&window.FIREBASE_CONFIG&&window.FIREBASE_CONFIG.apiKey)load(),refresh();loadGoogle()});
+try{navigator.permissions&&navigator.permissions.query({name:'geolocation'}).then(p=>{if(p.state==='granted')startLoc(false)}).catch(()=>{})}catch(e){}
 if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }

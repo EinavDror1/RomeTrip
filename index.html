@@ -44,6 +44,7 @@
           <button class="listbtn" data-a="list">רשימה</button>
           <button class="fab" data-a="addplace" aria-label="הוספת מקום">+</button>
         </div>
+        <button class="locbtn" id="locbtn" data-a="locate" aria-label="המיקום שלי"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg></button>
         <div class="keycard" id="keycard" hidden></div>
       </div>
     </section>
@@ -58,9 +59,11 @@
     <a href="#expenses" data-t="expenses"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 8.5a4 4 0 1 0 0 7M7.5 11h6M7.5 13.5h6"/></svg>הוצאות</a>
   </nav>
 </div>
+<div class="keycard" id="login" hidden></div>
 <div id="scrim" hidden></div>
 <div id="sheet" hidden role="dialog"></div>
 <div id="note" hidden></div>
+<script src="firebase-config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
