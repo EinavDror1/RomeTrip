@@ -99,7 +99,7 @@ addEventListener('hashchange',route);
 function go(t){if(location.hash.slice(1)===t)route();else location.hash=t}
 
 /* ---------- constants ---------- */
-const PT={sight:['לראות','#bf3f22'],food:['לאכול','#d98e04'],stay:['לינה','#2a5d8f']};
+const PT={sight:['לראות','#bf3f22'],food:['לאכול','#d98e04'],cafe:['בית קפה','#7a4a24'],bar:['בר / ערב','#8a3ca8'],stay:['לינה','#2a5d8f']};
 const BT={flight:['טיסה','#2a5d8f'],stay:['לינה','#6b4fa0'],food:['מסעדה','#c27a00'],tour:['כרטיס / סיור','#bf3f22'],train:['רכבת / הסעה','#2d7a4e'],other:['אחר','#6b6157']};
 const FC={flight:'טיסות',stay:'לינה',tickets:'כרטיסי כניסה',insurance:'ביטוח',id:'דרכון ומסמכים',other:'אחר'};
 const EC={food:['אוכל','#d98e04'],transport:['תחבורה','#2a5d8f'],stay:['לינה','#6b4fa0'],sights:['אטרקציות','#bf3f22'],shop:['קניות','#c2417a'],flight:['טיסות','#3c8d93'],other:['אחר','#8a7f72']};
@@ -153,7 +153,12 @@ async function initMap(){G=google.maps;$('keycard').hidden=true;
   drawMarkers();drawMe();if(S.places.length)fitAll()}
 const GF=['id','displayName','formattedAddress','location','googleMapsURI','rating','userRatingCount','types'];
 async function openGooglePlace(id){try{const p=new PlaceCls({id});await p.fetchFields({fields:GF});showGoogle(p)}catch(e){note('לא הצלחתי לקבל את פרטי המקום')}}
-const guessType=t=>(t||[]).some(x=>/restaurant|cafe|bar|bakery|food|meal|ice_cream|pizza|coffee/.test(x))?'food':(t||[]).some(x=>/lodging|hotel/.test(x))?'stay':'sight';
+const guessType=t=>{t=t||[];const has=r=>t.some(x=>r.test(x));
+  if(has(/lodging|hotel/))return'stay';
+  if(has(/night_club|pub|wine_bar|cocktail|^bar$/)&&!has(/^restaurant$/))return'bar';
+  if(has(/cafe|coffee|bakery|ice_cream|dessert|tea_house/)&&!has(/^restaurant$/))return'cafe';
+  if(has(/restaurant|food|meal|pizza/))return'food';
+  if(has(/^bar$/))return'bar';return'sight'};
 function gToRec(p){return{name:p.displayName||'',address:p.formattedAddress||'',lat:p.location.lat(),lng:p.location.lng(),gid:p.id,gurl:p.googleMapsURI||'',rating:p.rating||null,type:guessType(p.types)}}
 let gRes=null;
 function showGoogle(p){gRes=gToRec(p);const have=S.places.find(x=>x.gid&&x.gid===gRes.gid);
@@ -208,8 +213,8 @@ const gmapsQ=q=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComp
 function showPlace(id,confirmDel){const p=byId('places',id);if(!p)return;
   open(head(p.name)+`<p class="sub">${esc(PT[p.type]?.[0]||'')}${p.address?' · '+esc(p.address):''}${p.rating?` · <span class="rating">★ ${esc(p.rating)}</span>`:''}${p.approx?' · <span class="bad">מיקום משוער</span>':''}</p>
   <p class="dist" data-dist="${esc(p.id)}">${esc(distTxt(p))}</p>
-  <label class="vis"><input type="checkbox" id="pvis" ${p.visited?'checked':''}> ${p.type==='food'?'אכלתי שם':p.type==='stay'?'ישנתי שם':'ביקרתי'}</label>
-  <dl style="margin:0">${p.tip?`<div class="fact"><dt>${p.type==='food'?'מה לאכול':'טיפ'}</dt><dd>${esc(p.tip)}</dd></div>`:''}${p.notes?`<div class="fact"><dt>הערות</dt><dd>${esc(p.notes)}</dd></div>`:''}</dl>
+  <label class="vis"><input type="checkbox" id="pvis" ${p.visited?'checked':''}> ${p.type==='food'?'אכלתי שם':p.type==='stay'?'ישנתי שם':p.type==='sight'?'ביקרתי':'הייתי שם'}</label>
+  <dl style="margin:0">${p.tip?`<div class="fact"><dt>${p.type==='food'?'מה לאכול':p.type==='cafe'||p.type==='bar'?'מה להזמין':'טיפ'}</dt><dd>${esc(p.tip)}</dd></div>`:''}${p.notes?`<div class="fact"><dt>הערות</dt><dd>${esc(p.notes)}</dd></div>`:''}</dl>
   <div class="acts"><a class="btn dark" href="${esc(gUrl(p))}" target="_blank" rel="noopener">פתיחה בגוגל מפות</a><a class="btn pri" href="${esc(navUrl(p))}" target="_blank" rel="noopener">ניווט ברגל</a><button class="btn" data-a="editplace" data-id="${esc(p.id)}">עריכה</button>
   ${confirmDel?`<button class="btn pri" data-a="delplaceok" data-id="${esc(p.id)}">כן, למחוק</button><button class="btn" data-a="showplace" data-id="${esc(p.id)}">ביטול</button>`:`<button class="btn warn" data-a="delplace" data-id="${esc(p.id)}">מחיקה</button>`}</div>
   <p class="sub" style="margin-top:12px">כדי שהמקום יופיע גם ברשימות של גוגל מפות: "פתיחה בגוגל מפות" ואז "שמירה".</p>`);
