@@ -161,7 +161,11 @@ const guessType=t=>{t=t||[];const has=r=>t.some(x=>r.test(x));
   if(has(/^bar$/))return'bar';return'sight'};
 function gToRec(p){return{name:p.displayName||'',address:p.formattedAddress||'',lat:p.location.lat(),lng:p.location.lng(),gid:p.id,gurl:p.googleMapsURI||'',rating:p.rating||null,type:guessType(p.types)}}
 let gRes=null;
-function showGoogle(p){gRes=gToRec(p);const have=S.places.find(x=>x.gid&&x.gid===gRes.gid);
+const norm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9\u0590-\u05ff]+/g,' ').trim();
+function sameName(a,b){a=norm(a);b=norm(b);if(!a||!b)return false;return a.includes(b)||b.includes(a)||a.split(' ').filter(w=>w.length>3&&b.split(' ').includes(w)).length>0}
+function matchPlace(r){return S.places.find(x=>x.gid&&x.gid===r.gid)||S.places.find(x=>!x.gid&&isFinite(x.lat)&&distM(x,r)<800&&sameName(x.name,r.name))}
+function showGoogle(p){gRes=gToRec(p);const have=matchPlace(gRes);
+  if(have&&!have.gid)upd('places',have.id,{gid:gRes.gid,gurl:gRes.gurl,lat:gRes.lat,lng:gRes.lng,approx:false,address:have.address||gRes.address});
   if(map){map.panTo({lat:gRes.lat,lng:gRes.lng});if(map.getZoom()<16)map.setZoom(16)}
   if(have){showPlace(have.id);return}
   open(head(gRes.name)+`<p class="sub">${esc(gRes.address)}${gRes.rating?` · <span class="rating">★ ${esc(gRes.rating)}</span>${p.userRatingCount?` (${esc(p.userRatingCount)})`:''}`:''}</p>
@@ -173,7 +177,7 @@ function drawMarkers(){if(!map)return;const{AdvancedMarkerElement,PinElement}=G.
     const sig=[p.lat,p.lng,p.type,p.visited,p.name].join('|');let m=markers.get(p.id);
     if(m&&m.sig!==sig){m.map=null;markers.delete(p.id);m=null}
     if(!m){const c=(PT[p.type]||PT.sight)[1];const pin=new PinElement({background:c,borderColor:'#ffffff',glyphColor:'#ffffff',glyph:p.visited?'✓':'',scale:1.1});
-      m=new AdvancedMarkerElement({position:{lat:p.lat,lng:p.lng},content:pin.element,title:p.name});m.sig=sig;m.addListener('click',()=>showPlace(p.id));markers.set(p.id,m)}
+      m=new AdvancedMarkerElement({position:{lat:p.lat,lng:p.lng},content:pin.element,title:p.name,gmpClickable:true,zIndex:10});m.sig=sig;m.addListener('click',()=>showPlace(p.id));markers.set(p.id,m)}
     m.map=show?map:null}
   for(const[id,m]of markers)if(!seen.has(id)){m.map=null;markers.delete(id)}}
 function fitAll(){if(!map)return;const pts=S.places.filter(p=>isFinite(p.lat));if(!pts.length){map.setCenter(ROME);map.setZoom(14);return}
@@ -250,8 +254,8 @@ function showPlaceForm(id){
   $('pf').onsubmit=e=>{e.preventDefault();sync();if(!draft.name)return;
     if(draft.lat==null&&map){$('ferr').textContent='צריך מיקום: חפשי את המקום בגוגל או סמני על המפה.';return}
     const{id,...data}=draft;if(id){upd('places',id,data);showPlace(id)}else{const nid=add('places',data);draft=null;showPlace(nid);focus(data)}}}
-function startPick(){pick=true;close();$('cross').hidden=false;$('pickbar').hidden=false;$('dock').hidden=true;$('acwrap').hidden=true;header();if(draft.lat!=null)focus(draft)}
-function endPick(ok){if(ok&&map){const c=map.getCenter();draft.lat=+c.lat().toFixed(6);draft.lng=+c.lng().toFixed(6);draft.approx=false}pick=null;$('cross').hidden=true;$('pickbar').hidden=true;$('dock').hidden=false;$('acwrap').hidden=false;header();showPlaceForm(draft.id)}
+function startPick(){pick=true;close();$('cross').hidden=false;$('pickbar').hidden=false;$('dock').hidden=true;$('acwrap').hidden=true;$('seg').hidden=true;header();if(draft.lat!=null)focus(draft)}
+function endPick(ok){if(ok&&map){const c=map.getCenter();draft.lat=+c.lat().toFixed(6);draft.lng=+c.lng().toFixed(6);draft.approx=false}pick=null;$('cross').hidden=true;$('pickbar').hidden=true;$('dock').hidden=false;$('acwrap').hidden=false;$('seg').hidden=false;header();showPlaceForm(draft.id)}
 
 /* ---------- reminders ---------- */
 function gcal(b){const d=parseD(b.date,b.time);if(!d)return'';const f=x=>`${x.getFullYear()}${pad(x.getMonth()+1)}${pad(x.getDate())}`+(b.time?`T${pad(x.getHours())}${pad(x.getMinutes())}00`:'');

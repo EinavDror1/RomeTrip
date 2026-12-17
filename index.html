@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Secular+One&family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div id="app">
@@ -26,6 +26,14 @@
         <div id="gmap"></div>
         <div class="msearch" id="msearch">
           <div id="acwrap"></div>
+          <div class="seg" id="seg">
+            <button data-f="all" aria-pressed="true">הכל</button>
+            <button data-f="sight" aria-pressed="false" style="--c:#bf3f22">לראות</button>
+            <button data-f="food" aria-pressed="false" style="--c:#d98e04">לאכול</button>
+            <button data-f="cafe" aria-pressed="false" style="--c:#7a4a24">בית קפה</button>
+            <button data-f="bar" aria-pressed="false" style="--c:#8a3ca8">בר / ערב</button>
+            <button data-f="stay" aria-pressed="false" style="--c:#2a5d8f">לינה</button>
+          </div>
           <button class="float" id="nextfloat" data-a="tab" data-t="reminders" hidden></button>
         </div>
         <div id="cross" hidden></div>
@@ -35,15 +43,9 @@
           <button class="btn pri" data-a="pickok">כאן</button>
         </div>
         <div class="dock" id="dock">
-          <div class="seg" id="seg">
-            <button data-f="all" aria-pressed="true">הכל</button>
-            <button data-f="sight" aria-pressed="false">לראות</button>
-            <button data-f="food" aria-pressed="false">לאכול</button>
-            <button data-f="cafe" aria-pressed="false">קפה</button>
-            <button data-f="bar" aria-pressed="false">ערב</button>
-            <button data-f="stay" aria-pressed="false">לינה</button>
-          </div>
+
           <button class="listbtn" data-a="list">רשימה</button>
+          <span style="flex:1"></span>
           <button class="fab" data-a="addplace" aria-label="הוספת מקום">+</button>
         </div>
         <button class="locbtn" id="locbtn" data-a="locate" aria-label="המיקום שלי"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg></button>
@@ -65,7 +67,7 @@
 <div id="scrim" hidden></div>
 <div id="sheet" hidden role="dialog"></div>
 <div id="note" hidden></div>
-<script src="firebase-config.js"></script>
-<script src="app.js"></script>
+<script src="firebase-config.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

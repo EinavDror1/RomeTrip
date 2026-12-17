@@ -182,3 +182,10 @@ details.past summary{cursor:pointer;color:var(--muted);font-weight:500;min-heigh
 .dist:empty{display:none}
 #login{position:fixed;z-index:8;display:flex;align-items:center}
 #login .in{width:100%}
+
+/* filter chips under the search bar */
+.msearch .seg{background:none;border:0;padding:2px 0 4px;max-width:none;flex:none;gap:6px;overflow-x:auto;scrollbar-width:none;border-radius:0}
+.msearch .seg::-webkit-scrollbar{display:none}
+.msearch .seg button{flex:none;background:var(--panel);border:1px solid var(--line);box-shadow:0 1px 4px rgb(0 0 0/.18);padding:6px 12px;min-height:36px;display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.msearch .seg button[style]::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}
+.msearch .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
