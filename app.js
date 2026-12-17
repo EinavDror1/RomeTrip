@@ -1,5 +1,6 @@
 {
 'use strict';
+const APP_VERSION='5 (17.12)';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -407,7 +408,7 @@ function showSettings(){open(head('הגדרות')+`<form id="sf"><div class="row
   <h2 class="sec">גוגל מפות</h2><p class="sub" style="margin:0">${G?'מחובר.':'לא מחובר.'}</p><div class="acts"><button class="btn" data-a="changekey">${getKey()?'החלפת מפתח':'חיבור לגוגל מפות'}</button></div>
   ${cloud?`<h2 class="sec">חשבון</h2><p class="sub" style="margin:0">מחוברת בתור <b dir="ltr">${esc(cloud.email||'')}</b>. כל מה שבאפליקציה נשמר בענן ומסתנכרן בין המכשירים.</p><div class="acts"><button class="btn" data-a="logout">יציאה מהחשבון</button></div>`:''}
   <h2 class="sec">גיבוי</h2><p class="sub" style="margin:0">${cloud?'לא חובה: הכל כבר שמור בענן. אפשר לשמור עותק לקובץ, או לטעון גיבוי ישן.':'הנתונים והקבצים נשמרים רק במכשיר הזה. כדאי לשמור גיבוי, ובעזרתו להעביר הכל לטלפון אחר.'}</p>
-  <div class="acts"><button class="btn dark" data-a="export">שמירת גיבוי</button><label class="btn" style="cursor:pointer">טעינת גיבוי<input type="file" id="impin" accept=".json,application/json" hidden></label></div><div id="impmsg"></div>`);
+  <div class="acts"><button class="btn dark" data-a="export">שמירת גיבוי</button><label class="btn" style="cursor:pointer">טעינת גיבוי<input type="file" id="impin" accept=".json,application/json" hidden></label></div><div id="impmsg"></div><p class="sub" style="margin-top:24px;text-align:center">גרסה ${APP_VERSION}</p>`);
   $('sf').onsubmit=e=>{e.preventDefault();saveTrip({start:$('s_start').value,end:$('s_end').value,budget:+$('s_bud').value||0,rate:+$('s_rate').value||3.9});close()};
   $('impin').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const n=await importBackup(JSON.parse(await f.text()));$('impmsg').innerHTML=`<p class="msg okc">נטענו ${n} פריטים.</p>`}catch(err){$('impmsg').innerHTML='<p class="msg bad">הקובץ לא נראה כמו גיבוי של האפליקציה.</p>'}}}
 const b64=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(blob)});
