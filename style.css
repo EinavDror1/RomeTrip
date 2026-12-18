@@ -177,9 +177,7 @@ details.past summary{cursor:pointer;color:var(--muted);font-weight:500;min-heigh
 .locbtn{position:absolute;left:max(4vw,16px);bottom:96px;width:48px;height:48px;border-radius:50%;border:1px solid var(--line);background:var(--panel);z-index:2;cursor:pointer;display:grid;place-items:center;box-shadow:0 2px 8px rgb(0 0 0/.18);color:var(--muted)}
 .locbtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2}
 .locbtn.on{color:#1a73e8}
-.me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 1px rgb(0 0 0/.2),0 1px 4px rgb(0 0 0/.3);transform:translateY(9px)}
-.dist{margin:-8px 0 12px;font-weight:500;color:#1a73e8}
-.dist:empty{display:none}
+.me{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 1px rgb(0 0 0/.2),0 1px 4px rgb(0 0 0/.3)}
 #login{position:fixed;z-index:8;display:flex;align-items:center}
 #login .in{width:100%}
 
@@ -189,3 +187,12 @@ details.past summary{cursor:pointer;color:var(--muted);font-weight:500;min-heigh
 .msearch .seg button{flex:none;background:var(--panel);border:1px solid var(--line);box-shadow:0 1px 4px rgb(0 0 0/.18);padding:6px 12px;min-height:36px;display:inline-flex;align-items:center;gap:6px;font-weight:500}
 .msearch .seg button[style]::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}
 .msearch .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+/* heading beam + arrow to place */
+.mewrap{position:relative;width:80px;height:80px;transform:translateY(40px);pointer-events:none}
+.beam{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from -32deg,rgb(26 115 232/.55),rgb(26 115 232/.15) 64deg,transparent 64deg);-webkit-mask:radial-gradient(circle,#000 12%,rgb(0 0 0/.6) 45%,transparent 70%);mask:radial-gradient(circle,#000 12%,rgb(0 0 0/.6) 45%,transparent 70%);transition:transform .15s linear}
+.ptr{display:flex;align-items:center;gap:14px;background:var(--soft);border-radius:14px;padding:10px 14px;margin:0 0 12px}
+.ptr svg{width:54px;height:54px;flex:none;fill:#1a73e8;transition:transform .2s linear}
+.ptr b{display:block;font-size:20px;color:#1a73e8;margin:0}
+.ptr span{font-size:14px;color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.beam,.ptr svg{transition:none}}

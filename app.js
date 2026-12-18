@@ -1,6 +1,6 @@
 {
 'use strict';
-const APP_VERSION='5 (17.12)';
+const APP_VERSION='6 (18.12)';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -191,18 +191,41 @@ let me=null,meMk=null,meCirc=null,watchId=null,centerNext=false;
 function startLoc(center){if(!navigator.geolocation){note('המכשיר לא נותן מיקום');return}centerNext=center;
   if(watchId!=null){if(center&&me)focus(me);return}
   if(center)note('מחפשת את המיקום שלך…');
-  watchId=navigator.geolocation.watchPosition(p=>{me={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy};drawMe();
+  watchId=navigator.geolocation.watchPosition(p=>{me={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy};if(!compassLive&&p.coords.heading!=null&&!isNaN(p.coords.heading)&&(p.coords.speed||0)>.7){heading=p.coords.heading;drawHeading()}drawMe();
       if(centerNext&&map){centerNext=false;map.panTo(me);map.setZoom(Math.max(map.getZoom(),17))}upDist()},
     e=>{if(e.code===1){note('אין הרשאה למיקום. אפשר לאשר אותה בהגדרות של הדפדפן או הטלפון.');navigator.geolocation.clearWatch(watchId);watchId=null}else if(centerNext)note('לא הצלחתי למצוא את המיקום. נסי שוב בשטח פתוח.')},
     {enableHighAccuracy:true,maximumAge:5000,timeout:30000})}
 function drawMe(){$('locbtn').classList.toggle('on',!!me);if(!map||!me)return;
-  if(!meMk){const d=document.createElement('div');d.className='me';meMk=new G.marker.AdvancedMarkerElement({map,position:me,content:d,title:'המיקום שלי',zIndex:999});
+  if(!meMk){const d=document.createElement('div');d.className='mewrap';d.innerHTML='<i class="beam" id="beam" hidden></i><i class="me"></i>';meMk=new G.marker.AdvancedMarkerElement({map,position:me,content:d,title:'המיקום שלי',zIndex:999});
     meCirc=new G.Circle({map,center:me,radius:me.acc,strokeOpacity:0,fillColor:'#1a73e8',fillOpacity:.12,clickable:false})}
   else{meMk.position=me;meCirc.setCenter(me);meCirc.setRadius(Math.min(me.acc,300))}}
 function distM(a,b){const R=6371e3,r=Math.PI/180,dl=(b.lat-a.lat)*r,dg=(b.lng-a.lng)*r;const x=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
 function distTxt(p){if(!me||!isFinite(p.lat))return'';const m=distM(me,p);if(m>50e3)return'';const walk=Math.max(1,Math.round(m*1.3/80));
   return(m<1000?`${Math.max(10,Math.round(m/10)*10)} מ׳`:`${(m/1000).toFixed(1)} ק״מ`)+(m<6000?` · כ-${walk} דק׳ הליכה`:'')}
-function upDist(){for(const el of document.querySelectorAll('[data-dist]')){const p=byId('places',el.dataset.dist);if(p)el.textContent=distTxt(p)}}
+function upDist(){for(const el of document.querySelectorAll('[data-dist]')){const p=byId('places',el.dataset.dist);if(p)el.textContent=distTxt(p)}drawPointer()}
+
+/* ---------- compass: which way I'm facing, and an arrow to the place ---------- */
+let heading=null,compassOn=false,compassLive=false,hRaf=0;
+function startCompass(){if(compassOn)return;
+  const go=()=>{compassOn=true;addEventListener('deviceorientationabsolute',onOri,true);addEventListener('deviceorientation',onOri,true)};
+  const D=window.DeviceOrientationEvent;
+  if(D&&typeof D.requestPermission==='function')D.requestPermission().then(r=>{go();if(r==='denied')note('בלי הרשאה לחיישן התנועה אין חץ כיוון. אפשר לאשר אותה בהגדרות הדפדפן.')}).catch(()=>go());
+  else go()}
+function onOri(e){let h=null;
+  if(e.webkitCompassHeading!=null&&!isNaN(e.webkitCompassHeading))h=e.webkitCompassHeading;
+  else if(e.absolute&&e.alpha!=null)h=360-e.alpha;
+  if(h==null)return;
+  const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;h=((h+so)%360+360)%360;
+  if(heading==null)heading=h;else{let d=((h-heading+540)%360)-180;heading=(heading+d*.35+360)%360}
+  compassLive=true;if(!hRaf)hRaf=requestAnimationFrame(()=>{hRaf=0;drawHeading()})}
+function drawHeading(){const b=$('beam');if(b&&heading!=null){b.hidden=false;b.style.transform=`rotate(${heading-((map&&map.getHeading&&map.getHeading())||0)}deg)`}drawPointer()}
+function bearing(a,b){const r=Math.PI/180,y=Math.sin((b.lng-a.lng)*r)*Math.cos(b.lat*r),x=Math.cos(a.lat*r)*Math.sin(b.lat*r)-Math.sin(a.lat*r)*Math.cos(b.lat*r)*Math.cos((b.lng-a.lng)*r);return(Math.atan2(y,x)/r+360)%360}
+function drawPointer(){const el=$('ptr');if(!el)return;const p=byId('places',el.dataset.id);
+  if(!p||!me||!isFinite(p.lat)||distM(me,p)>50e3){el.hidden=true;return}
+  el.hidden=false;const brg=bearing(me,p);const arrow=el.querySelector('svg');const t=el.querySelector('span');
+  if(heading!=null){arrow.style.transform=`rotate(${brg-heading}deg)`;const off=((brg-heading+540)%360)-180;
+    t.textContent=distM(me,p)<25?'הגעת!':Math.abs(off)<20?'ישר קדימה':off>0?(off>120?'מאחורייך, מימין':'פני ימינה'):(off<-120?'מאחורייך, משמאל':'פני שמאלה')}
+  else{arrow.style.transform=`rotate(${brg}deg)`;t.textContent='החץ ביחס לצפון (למעלה במפה). לחצי על "המיקום שלי" כדי להפעיל מצפן.'}}
 
 /* ---------- sheet ---------- */
 const sheet=$('sheet'),scrim=$('scrim');
@@ -217,13 +240,13 @@ const gmapsQ=q=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComp
 /* ---------- places ---------- */
 function showPlace(id,confirmDel){const p=byId('places',id);if(!p)return;
   open(head(p.name)+`<p class="sub">${esc(PT[p.type]?.[0]||'')}${p.address?' · '+esc(p.address):''}${p.rating?` · <span class="rating">★ ${esc(p.rating)}</span>`:''}${p.approx?' · <span class="bad">מיקום משוער</span>':''}</p>
-  <p class="dist" data-dist="${esc(p.id)}">${esc(distTxt(p))}</p>
+  <div class="ptr" id="ptr" data-id="${esc(p.id)}" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 38 40 24 32 10 40z"/></svg><div><b class="dist" data-dist="${esc(p.id)}">${esc(distTxt(p))}</b><span></span></div></div>
   <label class="vis"><input type="checkbox" id="pvis" ${p.visited?'checked':''}> ${p.type==='food'?'אכלתי שם':p.type==='stay'?'ישנתי שם':p.type==='sight'?'ביקרתי':'הייתי שם'}</label>
   <dl style="margin:0">${p.tip?`<div class="fact"><dt>${p.type==='food'?'מה לאכול':p.type==='cafe'||p.type==='bar'?'מה להזמין':'טיפ'}</dt><dd>${esc(p.tip)}</dd></div>`:''}${p.notes?`<div class="fact"><dt>הערות</dt><dd>${esc(p.notes)}</dd></div>`:''}</dl>
   <div class="acts"><a class="btn dark" href="${esc(gUrl(p))}" target="_blank" rel="noopener">פתיחה בגוגל מפות</a><a class="btn pri" href="${esc(navUrl(p))}" target="_blank" rel="noopener">ניווט ברגל</a><button class="btn" data-a="editplace" data-id="${esc(p.id)}">עריכה</button>
   ${confirmDel?`<button class="btn pri" data-a="delplaceok" data-id="${esc(p.id)}">כן, למחוק</button><button class="btn" data-a="showplace" data-id="${esc(p.id)}">ביטול</button>`:`<button class="btn warn" data-a="delplace" data-id="${esc(p.id)}">מחיקה</button>`}</div>
   <p class="sub" style="margin-top:12px">כדי שהמקום יופיע גם ברשימות של גוגל מפות: "פתיחה בגוגל מפות" ואז "שמירה".</p>`);
-  $('pvis').onchange=e=>upd('places',id,{visited:e.target.checked})}
+  $('pvis').onchange=e=>upd('places',id,{visited:e.target.checked});drawPointer()}
 let routeSel=null,nearSort=false;
 function showList(){const v=S.places.filter(p=>filter==='all'||p.type===filter);const r=!!routeSel;
   if(nearSort&&me&&!r){const a=v.filter(p=>isFinite(p.lat)).sort((x,y)=>distM(me,x)-distM(me,y));
@@ -434,7 +457,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
    fics:async()=>{const bl=await getBlob(byId('files',id));if(bl){await importIcs(await bl.text());close();go('reminders')}},
    showexp:()=>showExp(id),delexp:()=>showExp(id,true),delexpok:()=>{del('expenses',id);close()},
    savekey:()=>{const k=$('kin').value.trim();if(!k)return;try{localStorage.setItem(KEY,k)}catch(e){}if(cloud)cSet('meta','settings',{gkey:k});if(window.google&&window.google.maps)location.reload();else loadGoogle()},
-   nokey:()=>{$('keycard').hidden=true;showList()},changekey:()=>{close();go('map');keyCard()},export:exportBackup,nearon:()=>{nearSort=true;showList()},nearoff:()=>{nearSort=false;showList()},forgot,logout:()=>{close();F.signOut(F.auth)},locate:()=>{if(me&&map){focus(me);map.setZoom(Math.max(map.getZoom(),17))}else startLoc(true)}};
+   nokey:()=>{$('keycard').hidden=true;showList()},changekey:()=>{close();go('map');keyCard()},export:exportBackup,nearon:()=>{nearSort=true;showList()},nearoff:()=>{nearSort=false;showList()},forgot,logout:()=>{close();F.signOut(F.auth)},locate:()=>{startCompass();if(me&&map){focus(me);map.setZoom(Math.max(map.getZoom(),17))}else startLoc(true)}};
   act[a]?.()});
 
 function refresh(){header();drawMarkers();if(tab==='reminders')renderRem();else if(tab==='files')renderFiles();else if(tab==='expenses'){const f=document.activeElement;if(f&&$('exp').contains(f)&&f.matches('input'))return;renderExp()}}
